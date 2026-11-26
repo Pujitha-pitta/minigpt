@@ -22,7 +22,7 @@ try:
 except Exception:  # no secrets file: local Ollama mode
     pass
 
-from minigpt import cloud  # noqa: E402  (must come after the secret is loaded)
+from minigpt import cloud, tools  # noqa: E402  (must come after the secret is loaded)
 from minigpt.documents import SUPPORTED_TYPES, as_sources, load_pages, make_chunks, search, with_context
 from minigpt.formatting import format_source, format_tool_call, make_title, slugify, to_markdown
 from minigpt.llm import ReplyStats, always_thinks, build_messages, list_models, stream_chat, supports_tools
@@ -340,6 +340,9 @@ if cloud.enabled():
 else:
     st.caption("Your own ChatGPT: chat with your files, tools, saved chats and a model arena. "
                "Free and local, powered by Ollama.")
+
+# The date/time tool should use the visitor's time zone, not the server's (UTC in the cloud).
+tools.user_timezone.set(st.context.timezone)
 
 models = cached_models()
 if models is None:

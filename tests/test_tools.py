@@ -67,6 +67,28 @@ def test_current_datetime_format():
     assert parsed.date() == datetime.now().date()
 
 
+def test_current_datetime_uses_the_visitors_time_zone():
+    from zoneinfo import ZoneInfo
+
+    from minigpt.tools import user_timezone
+    token = user_timezone.set("Asia/Kolkata")
+    try:
+        text = get_current_datetime()
+    finally:
+        user_timezone.reset(token)
+    expected = datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%A, %d %B %Y, %I:%M %p")
+    assert text == expected
+
+
+def test_unknown_time_zone_falls_back_to_server_time():
+    from minigpt.tools import user_timezone
+    token = user_timezone.set("Not/AZone")
+    try:
+        assert get_current_datetime() == datetime.now().strftime("%A, %d %B %Y, %I:%M %p")
+    finally:
+        user_timezone.reset(token)
+
+
 # ---------- run_tool ----------
 def test_run_tool_returns_result():
     assert run_tool("calculator", {"expression": "6 * 7"}) == "42"

@@ -9,7 +9,9 @@ import ast
 import inspect
 import math
 import operator
+from contextvars import ContextVar
 from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 # ---------------------------------------------------------------- calculator
@@ -68,9 +70,21 @@ def calculator(expression: str) -> str:
 
 
 # ---------------------------------------------------------------- date & time
+# The user's time zone (e.g. "Asia/Kolkata"). On a cloud server the machine's clock is usually UTC,
+# so the app sets this per visitor from their browser. A ContextVar keeps visitors separate.
+user_timezone: ContextVar[str | None] = ContextVar("user_timezone", default=None)
+
+
 def get_current_datetime() -> str:
     """Get the current local date, day of the week and time. Use this for any question about today, now or dates."""
-    return datetime.now().strftime("%A, %d %B %Y, %I:%M %p")
+    tz = None
+    if user_timezone.get():
+        try:
+            tz = ZoneInfo(user_timezone.get())
+        except (ZoneInfoNotFoundError, ValueError):
+            tz = None
+    now = datetime.now(tz) if tz else datetime.now()
+    return now.strftime("%A, %d %B %Y, %I:%M %p")
 
 
 # ---------------------------------------------------------------- unit conversion
