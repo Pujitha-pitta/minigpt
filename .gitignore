@@ -1,0 +1,15 @@
+# Your private chat history (created when you use the app)
+chats.db
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Tools
+.pytest_cache/
+.streamlit/secrets.toml
+
+# Editor / assistant settings
+.claude/
