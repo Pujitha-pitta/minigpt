@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniGPT · a local ChatGPT you can run yourself</title>
+<meta name="description" content="MiniGPT: a free, private ChatGPT-style app that runs on your own computer. Chat with PDFs, tool calling, model arena. Python, Streamlit, Ollama.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --surface-2: #f3f1ec; --text: #1c1b19; --muted: #6b675f;
+    --border: #e4e0d8; --accent: #e0592a; --accent-soft: #fbe7de; --ok: #2f8a57; --code-bg: #1d1c1a; --code-text: #f1ede4;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141312; --surface: #1d1c1a; --surface-2: #262421; --text: #f1ede4; --muted: #a39e94;
+      --border: #34312c; --accent: #f07a4c; --accent-soft: #3a2419; --ok: #5cc28a; --code-bg: #0e0d0c; --code-text: #f1ede4;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.3);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  code, pre, .mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+
+  /* nav */
+  nav { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 60px; gap: 16px; }
+  .brand { font-weight: 800; font-size: 18px; text-decoration: none; letter-spacing: -.01em; }
+  .links { display: flex; gap: 22px; align-items: center; font-size: 14px; color: var(--muted); }
+  .links a { text-decoration: none; }
+  .links a:hover { color: var(--text); }
+  @media (max-width: 640px) { .links .hide-sm { display: none; } }
+
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 10px; font-weight: 600; font-size: 15px; text-decoration: none; border: 1px solid var(--border); background: var(--surface); transition: transform .15s, box-shadow .15s; }
+  .btn:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+  .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .btn.small { padding: 7px 12px; font-size: 13px; }
+  .btn svg { width: 18px; height: 18px; fill: currentColor; }
+
+  /* hero */
+  .hero { padding-top: 80px; padding-bottom: 56px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; }
+  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; padding-top: 48px; } }
+  .eyebrow { display: inline-block; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 5px 12px; border-radius: 999px; margin-bottom: 18px; }
+  h1 { font-size: clamp(36px, 6vw, 56px); line-height: 1.05; letter-spacing: -.035em; margin: 0 0 18px; font-weight: 800; }
+  h1 span { color: var(--accent); }
+  .lead { font-size: 18px; color: var(--muted); margin: 0 0 28px; max-width: 520px; }
+  .cta { display: flex; gap: 12px; flex-wrap: wrap; }
+  .badges { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 28px; font-size: 14px; color: var(--muted); }
+  .badges b { color: var(--text); }
+
+  /* mock chat window */
+  .window { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+  .window-bar { display: flex; gap: 7px; padding: 12px 14px; border-bottom: 1px solid var(--border); background: var(--surface-2); align-items: center; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--border); }
+  .window-bar .title { margin-left: 10px; font-size: 12px; color: var(--muted); }
+  .chat { padding: 18px; display: flex; flex-direction: column; gap: 14px; font-size: 14px; }
+  .file-chip { align-self: flex-start; font-size: 12.5px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); padding: 5px 10px; border-radius: 8px; }
+  .msg { display: flex; gap: 10px; align-items: flex-start; }
+  .avatar { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-size: 15px; background: var(--surface-2); }
+  .bubble { padding: 10px 13px; border-radius: 12px; background: var(--surface-2); max-width: 100%; }
+  .msg.user .bubble { background: var(--accent-soft); }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .tool { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .tool code { font-size: 11.5px; background: var(--surface); border: 1px solid var(--border); padding: 1px 6px; border-radius: 5px; }
+  .source { margin-top: 8px; border-left: 3px solid var(--accent); padding: 6px 10px; font-size: 12.5px; background: var(--surface); border-radius: 0 6px 6px 0; }
+  .source b { display: block; font-size: 12px; }
+  .cursor { display: inline-block; width: 7px; height: 15px; background: var(--accent); vertical-align: -2px; margin-left: 2px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .cursor { animation: none; } }
+
+  /* sections */
+  section { padding: 64px 0; border-top: 1px solid var(--border); }
+  h2 { font-size: clamp(26px, 4vw, 34px); letter-spacing: -.025em; margin: 0 0 10px; }
+  .sub { color: var(--muted); margin: 0 0 36px; max-width: 640px; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px; }
+  .card .icon { font-size: 26px; margin-bottom: 10px; }
+  .card h3 { margin: 0 0 6px; font-size: 17px; letter-spacing: -.01em; }
+  .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  .card.featured { grid-column: span 1; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+
+  /* pipeline */
+  .flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; counter-reset: step; }
+  @media (max-width: 900px) { .flow { grid-template-columns: 1fr; } }
+  .step { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; position: relative; }
+  .step::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 13px; margin-bottom: 10px; }
+  .step h3 { margin: 0 0 6px; font-size: 15.5px; }
+  .step p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+  /* lessons */
+  .lessons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 900px) { .lessons { grid-template-columns: 1fr; } }
+  .lesson { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px; }
+  .lesson .tag { font-size: 12px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .06em; }
+  .lesson h3 { margin: 6px 0 8px; font-size: 16.5px; }
+  .lesson p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+  /* table */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; min-width: 520px; }
+  th, td { text-align: left; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  th { font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; background: var(--surface-2); }
+  tr:last-child td { border-bottom: none; }
+  .bar { height: 8px; border-radius: 4px; background: var(--accent); min-width: 4px; }
+  td.num { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+
+  /* setup */
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
+  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+  pre { background: var(--code-bg); color: var(--code-text); padding: 20px; border-radius: 14px; overflow-x: auto; font-size: 13.5px; line-height: 1.7; margin: 0; }
+  pre .c { color: #8f8a80; }
+  .stack { display: flex; flex-wrap: wrap; gap: 10px; }
+  .chip { border: 1px solid var(--border); background: var(--surface); padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 500; }
+  ul.checks { list-style: none; padding: 0; margin: 20px 0 0; }
+  ul.checks li { padding-left: 26px; position: relative; margin-bottom: 8px; color: var(--muted); font-size: 15px; }
+  ul.checks li::before { content: "✓"; position: absolute; left: 0; color: var(--ok); font-weight: 700; }
+
+  footer { border-top: 1px solid var(--border); padding: 36px 0 48px; color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#">🤖 MiniGPT</a>
+    <div class="links">
+      <a class="hide-sm" href="#features">Features</a>
+      <a class="hide-sm" href="#how">How it works</a>
+      <a class="hide-sm" href="#setup">Run it</a>
+      <a class="btn small" href="https://github.com/Pujitha-pitta/minigpt">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub
+      </a>
+    </div>
+  </div>
+</nav>
+
+<header class="wrap hero">
+  <div>
+    <span class="eyebrow">Free · Private · Runs offline</span>
+    <h1>Your own ChatGPT,<br><span>running on your laptop.</span></h1>
+    <p class="lead">MiniGPT is a chat app powered by open AI models that run locally through Ollama. Chat with your PDFs and get answers with sources, let the AI use real tools for exact math, and compare models side by side. No API key, no cost, and your chats never leave your machine.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/Pujitha-pitta/minigpt">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        View the code
+      </a>
+      <a class="btn" href="#setup">Run it in 4 steps →</a>
+    </div>
+    <div class="badges">
+      <span><b>73</b> automated tests</span>
+      <span><b>~100</b> tokens/sec on a laptop GPU</span>
+      <span><b>$0</b> to run</span>
+    </div>
+  </div>
+
+  <div class="window" aria-label="Example MiniGPT conversation">
+    <div class="window-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">MiniGPT · localhost:8501</span></div>
+    <div class="chat">
+      <div class="file-chip">📄 <b>cafe-handbook.pdf</b> · 2 pages · 2 chunks</div>
+      <div class="msg user"><div class="avatar">🧑</div><div class="bubble">How much is the house special, and what's 12% off?</div></div>
+      <div class="msg">
+        <div class="avatar">🤖</div>
+        <div>
+          <div class="bubble">The house special is the cardamom oat latte at <b>$5.40</b> [1]. With 12% off it costs <b>$4.75</b>.<span class="cursor"></span></div>
+          <div class="tool">🛠️ Used <code>calculator("5.40 * 0.88") → 4.752</code></div>
+          <div class="source"><b>[1] cafe-handbook.pdf, page 2</b>The house special is the cardamom oat latte, which costs 5 dollars 40 cents.</div>
+          <div class="meta">qwen3:1.7b · 41 tokens · 0.4s · 102 tok/s</div>
+        </div>
+      </div>
+      <div class="msg user"><div class="avatar">🧑</div><div class="bubble">Who owns the cafe?</div></div>
+      <div class="msg"><div class="avatar">🤖</div><div class="bubble">I couldn't find that in your files.</div></div>
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <h2>What it can do</h2>
+    <p class="sub">Everything you'd expect from a chat assistant, plus the parts that make small local models actually reliable.</p>
+    <div class="grid">
+      <div class="card featured"><div class="icon">📄</div><h3>Chat with your files</h3><p>Attach PDFs or text files and ask questions. Answers cite the page they came from, and it says "I couldn't find that" instead of making things up.</p></div>
+      <div class="card featured"><div class="icon">🛠️</div><h3>Tool calling</h3><p>The model calls real Python functions for exact answers: a safe calculator, the current date and time, and a unit converter.</p></div>
+      <div class="card featured"><div class="icon">⚔️</div><h3>Model arena</h3><p>Ask two models the same question and compare their answers and speed side by side.</p></div>
+      <div class="card"><div class="icon">💬</div><h3>Streaming replies</h3><p>Answers appear word by word, just like ChatGPT.</p></div>
+      <div class="card"><div class="icon">🧠</div><h3>Conversation memory</h3><p>The bot remembers earlier messages, with a slider for how much it sees.</p></div>
+      <div class="card"><div class="icon">🗂️</div><h3>Saved history</h3><p>Every chat and file is stored in SQLite and survives restarts.</p></div>
+      <div class="card"><div class="icon">⚡</div><h3>Live speed stats</h3><p>Tokens, response time and tokens per second under every reply.</p></div>
+      <div class="card"><div class="icon">🎭</div><h3>Personalities</h3><p>Assistant, coding tutor, interview coach, or write your own system prompt.</p></div>
+      <div class="card"><div class="icon">⬇️</div><h3>Export</h3><p>Download any chat, with its tool calls and sources, as Markdown.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="sub">The app (Streamlit) is kept separate from the logic (a small Python package), so the core is fully tested without a browser or a running model.</p>
+    <div class="flow">
+      <div class="step"><h3>Read & chunk</h3><p>Files are split into overlapping ~180-word chunks and saved with page numbers.</p></div>
+      <div class="step"><h3>Retrieve</h3><p>BM25, the classic search-engine formula, finds the 4 chunks that best match the question.</p></div>
+      <div class="step"><h3>Build the prompt</h3><p>System prompt + recent memory + numbered excerpts, with rules to cite and never guess.</p></div>
+      <div class="step"><h3>Call tools</h3><p>If the model asks for a tool, the app runs it and sends the result back, up to 5 rounds.</p></div>
+      <div class="step"><h3>Stream & save</h3><p>The answer streams in live, then is saved with its speed, tool calls and sources.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>What testing with real models taught me</h2>
+    <p class="sub">Mocked tests passed every time. These bugs only showed up when the app ran against a real model, and each one now has a regression test.</p>
+    <div class="lessons">
+      <div class="lesson"><span class="tag">Hallucination</span><h3>Context placement matters</h3><p>With file excerpts in the system prompt, the 1.7B model invented a cafe owner. Moving the excerpts right next to the question fixed it, because small models focus on the latest message.</p></div>
+      <div class="lesson"><span class="tag">Tool calling</span><h3>Models invent arguments</h3><p>The model called the date tool with an argument it doesn't take, the call failed, and it guessed the wrong day. Unknown arguments are now ignored, so the tool always runs.</p></div>
+      <div class="lesson"><span class="tag">Security</span><h3>A calculator without eval()</h3><p>Math is parsed with Python's <code>ast</code> module and only whitelisted operations run, so input like <code>__import__('os')</code> is rejected.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Choosing a model</h2>
+    <p class="sub">Measured on a laptop with an RTX 3050 (4 GB). Speed depends mostly on whether the model fits in GPU memory.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Model</th><th>Speed</th><th style="width:34%"></th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">qwen3:1.7b</td><td class="num">~100 tok/s</td><td><div class="bar" style="width:100%"></div></td><td>Default. Fits in GPU memory, so answers are instant.</td></tr>
+          <tr><td class="mono">qwen3:4b</td><td class="num">~23 tok/s</td><td><div class="bar" style="width:23%"></div></td><td>"Thinking" edition: reasons for 30–60s first. Best for hard problems.</td></tr>
+          <tr><td class="mono">qwen3:8b</td><td class="num">~7 tok/s</td><td><div class="bar" style="width:7%"></div></td><td>Too big for 4 GB, so most of it runs on the slower CPU.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="setup">
+  <div class="wrap two">
+    <div>
+      <h2>Run it yourself</h2>
+      <p class="sub" style="margin-bottom:20px">Needs Python 3.10+ and <a href="https://ollama.com/download">Ollama</a>. Works on Windows, macOS and Linux.</p>
+      <div class="stack">
+        <span class="chip">🐍 Python</span><span class="chip">🎈 Streamlit</span><span class="chip">🦙 Ollama</span><span class="chip">🗄️ SQLite</span><span class="chip">📑 pypdf</span><span class="chip">🧪 pytest</span>
+      </div>
+      <ul class="checks">
+        <li>No API key or account needed</li>
+        <li>Works fully offline after setup</li>
+        <li>Tests run in about a second, with no model required</li>
+      </ul>
+    </div>
+<pre><span class="c"># 1. get the code</span>
+git clone https://github.com/Pujitha-pitta/minigpt.git
+cd minigpt
+
+<span class="c"># 2. download a model (one time)</span>
+ollama pull qwen3:1.7b
+
+<span class="c"># 3. install dependencies</span>
+pip install -r requirements.txt
+
+<span class="c"># 4. run it → opens http://localhost:8501</span>
+streamlit run app.py</pre>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>🤖 MiniGPT · built by <a href="https://github.com/Pujitha-pitta">Pujitha-pitta</a></span>
+    <a href="https://github.com/Pujitha-pitta/minigpt">Source code on GitHub →</a>
+  </div>
+</footer>
+
+</body>
+</html>
