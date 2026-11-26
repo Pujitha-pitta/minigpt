@@ -60,6 +60,34 @@ def test_model_list_hides_non_chat_models_and_puts_recommended_first(use_cloud):
     assert llm.list_models() == ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "zeta-model"]
 
 
+def test_gemini_key_is_used_first(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "g")
+    assert cloud.provider().name == "Groq"
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    assert cloud.provider().name == "Google Gemini"
+
+
+def test_gemini_model_list(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    fake = FakeClient(models=["models/gemini-2.5-flash", "models/text-embedding-004", "models/gemini-2.5-flash-preview-tts",
+                              "models/gemini-2.0-flash", "models/gemini-zeta", "models/imagen-4.0-generate-001",
+                              "models/gemini-2.5-flash-image"])
+    monkeypatch.setattr(cloud, "client", lambda: fake)
+    assert llm.list_models() == ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-zeta"]
+
+
+def test_whole_tool_calls_without_index_or_id(use_cloud):
+    """Gemini sends each tool call in one piece, and may leave out the index."""
+    part = NS(index=None, id=None, function=NS(name="calculator", arguments='{"expression": "6 * 7"}'))
+    round1 = [NS(usage=None, choices=[NS(delta=NS(content=None, tool_calls=[part]))])]
+    client = use_cloud(FakeClient(round1, [text_chunk("42")]))
+    stats = ReplyStats()
+    assert "".join(stream_chat("gemini-2.5-flash", [{"role": "user", "content": "6*7"}], 0.2, stats)) == "42"
+    assert stats.tools[0]["result"] == "42"
+    sent = client.requests[1]["messages"]
+    assert sent[-1]["tool_call_id"] == sent[-2]["tool_calls"][0]["id"] == "call_0"
+
+
 def test_tool_schemas_come_from_the_docstrings():
     schemas = {s["function"]["name"]: s for s in cloud.tool_schemas(TOOL_FUNCTIONS)}
     assert set(schemas) == {"calculator", "get_current_datetime", "convert_units"}

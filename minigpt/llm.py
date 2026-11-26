@@ -188,8 +188,10 @@ def _stream_cloud(model: str, messages: list[dict], temperature: float, stats: R
             if delta.content:
                 text += delta.content
                 yield delta.content
-            for part in delta.tool_calls or []:
-                call = calls.setdefault(part.index, {"id": "", "name": "", "arguments": ""})
+            for position, part in enumerate(delta.tool_calls or []):
+                # Groq streams each call in pieces under one index; Gemini sends whole calls, sometimes without one.
+                index = part.index if part.index is not None else len(calls) + position
+                call = calls.setdefault(index, {"id": f"call_{index}", "name": "", "arguments": ""})
                 call["id"] = part.id or call["id"]
                 if part.function:
                     call["name"] += part.function.name or ""

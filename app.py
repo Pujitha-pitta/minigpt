@@ -3,7 +3,7 @@ MiniGPT — a free, local ChatGPT-style app.
 Flow: user prompt -> local LLM (Ollama) -> chat memory -> streamed reply
 
 Run:  streamlit run app.py      (needs Ollama running with at least one model)
-Cloud demo: set GROQ_API_KEY (environment variable or Streamlit secret) to use Groq instead of Ollama.
+Cloud demo: set GEMINI_API_KEY or GROQ_API_KEY (environment variable or Streamlit secret) to use a cloud API.
 """
 import contextlib
 import os
@@ -16,8 +16,9 @@ import streamlit as st
 
 # On Streamlit Community Cloud the API key is stored as a secret: make it visible to minigpt.cloud.
 try:
-    if "GROQ_API_KEY" in st.secrets:
-        os.environ.setdefault("GROQ_API_KEY", st.secrets["GROQ_API_KEY"])
+    for _key in ("GEMINI_API_KEY", "GROQ_API_KEY"):
+        if _key in st.secrets:
+            os.environ.setdefault(_key, st.secrets[_key])
 except Exception:  # no secrets file: local Ollama mode
     pass
 
@@ -333,7 +334,7 @@ def arena_page(models: list[str]):
 st.title("🤖 MiniGPT")
 if cloud.enabled():
     st.caption("Your own ChatGPT: chat with your files, tools and a model arena.")
-    st.info("🌐 **Live demo**, running on Groq's free cloud API. On your own computer, MiniGPT runs fully "
+    st.info(f"🌐 **Live demo**, running on {cloud.provider().name}'s free cloud API. On your own computer, MiniGPT runs fully "
             "offline with Ollama. Your chats and files here are private to this browser tab and are "
             "deleted when you close it.", icon="ℹ️")
 else:
@@ -343,7 +344,7 @@ else:
 models = cached_models()
 if models is None:
     if cloud.enabled():
-        st.error("Can't reach the cloud AI service. Check that the GROQ_API_KEY secret is correct.")
+        st.error(f"Can't reach the cloud AI service. Check that the {cloud.provider().env_var} secret is correct.")
     else:
         st.error("Can't reach Ollama. Start the Ollama app (or run `ollama serve`) and refresh this page.")
     st.stop()

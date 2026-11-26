@@ -1,46 +1,78 @@
-"""Cloud mode: use Groq's free, OpenAI-compatible API instead of Ollama.
+"""Cloud mode: use a free, OpenAI-compatible cloud API instead of Ollama.
 
 Free hosting (like Streamlit Community Cloud) has no GPU, so it can't run local models.
-When a GROQ_API_KEY is set (an environment variable, or a Streamlit secret), MiniGPT
-talks to Groq instead. Without a key, nothing changes: Ollama is used as usual.
+When an API key is set (an environment variable, or a Streamlit secret), MiniGPT talks
+to that provider instead. Without a key, nothing changes: Ollama is used as usual.
+
+Supported providers (the first key found is used):
+  GEMINI_API_KEY  Google Gemini (free key from https://aistudio.google.com/apikey)
+  GROQ_API_KEY    Groq          (free key from https://console.groq.com/keys)
 """
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from functools import lru_cache
 
-BASE_URL = "https://api.groq.com/openai/v1"
 
-# Good general chat models with tool calling, best first. Only ones Groq actually offers are shown.
-PREFERRED_MODELS = [
-    "llama-3.3-70b-versatile",
-    "llama-3.1-8b-instant",
-    "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
+@dataclass(frozen=True)
+class Provider:
+    name: str
+    env_var: str
+    base_url: str
+    preferred_models: tuple[str, ...]  # good chat models with tool calling, best first
+    must_contain: str = ""             # ids must include this (e.g. "gemini")
+    hide: tuple[str, ...] = ()         # non-chat models (speech, images, embeddings...)
+
+
+PROVIDERS = [
+    Provider(
+        name="Google Gemini", env_var="GEMINI_API_KEY",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+        preferred_models=("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-pro"),
+        must_contain="gemini",
+        hide=("embed", "tts", "image", "audio", "live", "vision", "aqa", "robotics", "computer-use"),
+    ),
+    Provider(
+        name="Groq", env_var="GROQ_API_KEY", base_url="https://api.groq.com/openai/v1",
+        preferred_models=("llama-3.3-70b-versatile", "llama-3.1-8b-instant",
+                          "openai/gpt-oss-120b", "openai/gpt-oss-20b"),
+        hide=("whisper", "tts", "guard", "playai", "orpheus", "compound", "embed"),
+    ),
 ]
-# Groq also serves speech, moderation and other non-chat models: hide those.
-_NOT_CHAT = ("whisper", "tts", "guard", "playai", "orpheus", "compound", "embed")
 
 
-def api_key() -> str | None:
-    return os.environ.get("GROQ_API_KEY") or None
+def provider() -> Provider | None:
+    """The provider whose API key is set, or None (local Ollama mode)."""
+    return next((p for p in PROVIDERS if os.environ.get(p.env_var)), None)
 
 
 def enabled() -> bool:
-    return api_key() is not None
+    return provider() is not None
 
 
-@lru_cache(maxsize=1)
-def client():
+@lru_cache(maxsize=4)
+def _client(base_url: str, key: str):
     from openai import OpenAI  # only needed in cloud mode
-    return OpenAI(api_key=api_key(), base_url=BASE_URL)
+    return OpenAI(api_key=key, base_url=base_url)
+
+
+def client():
+    p = provider()
+    return _client(p.base_url, os.environ[p.env_var])
+
+
+def is_chat_model(p: Provider, model_id: str) -> bool:
+    name = model_id.lower()
+    return p.must_contain in name and not any(word in name for word in p.hide)
 
 
 def list_models() -> list[str]:
-    """Chat models Groq offers, the recommended ones first."""
-    available = sorted(m.id for m in client().models.list().data
-                       if not any(word in m.id.lower() for word in _NOT_CHAT))
-    preferred = [m for m in PREFERRED_MODELS if m in available]
+    """Chat models the provider offers, the recommended ones first."""
+    p = provider()
+    ids = {m.id.removeprefix("models/") for m in client().models.list().data}  # Gemini ids start with "models/"
+    available = sorted(m for m in ids if is_chat_model(p, m))
+    preferred = [m for m in p.preferred_models if m in available]
     return preferred + [m for m in available if m not in preferred]
 
 
