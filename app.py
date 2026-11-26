@@ -146,7 +146,7 @@ def render_reply(model, messages, temperature, use_tools, sources=None):
         if not cloud.enabled():
             raise
         # e.g. the free plan's rate limit was reached, or the model is temporarily unavailable
-        st.error(f"The cloud AI service returned an error. Please wait a moment and try again. ({e})")
+        st.error(f"The cloud AI service returned an error. Please wait a moment and try again, or pick another model in ⚙️ Settings. ({cloud.error_message(e)})")
         return None, None
     show_tools(stats.tools)
     show_sources(stats.sources)

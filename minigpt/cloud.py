@@ -29,7 +29,10 @@ PROVIDERS = [
     Provider(
         name="Google Gemini", env_var="GEMINI_API_KEY",
         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-        preferred_models=("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-pro"),
+        # Current stable models first. Google keeps listing some retired ones (e.g. gemini-2.5-flash
+        # answered 404 in Nov 2026), so older names come last.
+        preferred_models=("gemini-3.1-flash-lite", "gemini-3-flash", "gemini-3.1-flash", "gemini-3-flash-preview",
+                          "gemini-2.5-flash-lite", "gemini-2.5-flash"),
         must_contain="gemini",
         hide=("embed", "tts", "image", "audio", "live", "vision", "aqa", "robotics", "computer-use"),
     ),
@@ -74,6 +77,18 @@ def list_models() -> list[str]:
     available = sorted(m for m in ids if is_chat_model(p, m))
     preferred = [m for m in p.preferred_models if m in available]
     return preferred + [m for m in available if m not in preferred]
+
+
+def error_message(error: Exception) -> str:
+    """A short, readable reason from an API error (Gemini puts it in the body, not the message)."""
+    body = getattr(error, "body", None)
+    if isinstance(body, list) and body:
+        body = body[0]
+    if isinstance(body, dict):
+        body = body.get("error", body)
+        if isinstance(body, dict) and body.get("message"):
+            return f"{getattr(error, 'status_code', '')} {body['message']}".strip()[:300]
+    return str(error)[:300]
 
 
 def tool_schemas(functions) -> list[dict]:

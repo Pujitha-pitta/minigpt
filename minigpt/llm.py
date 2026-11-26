@@ -193,6 +193,11 @@ def _stream_cloud(model: str, messages: list[dict], temperature: float, stats: R
                 index = part.index if part.index is not None else len(calls) + position
                 call = calls.setdefault(index, {"id": f"call_{index}", "name": "", "arguments": ""})
                 call["id"] = part.id or call["id"]
+                # Gemini 3 attaches a "thought signature" to each call and rejects the next request (400)
+                # unless it's sent back unchanged, so keep any extra fields the provider adds.
+                extra = (getattr(part, "model_extra", None) or {}).get("extra_content")
+                if extra:
+                    call["extra_content"] = extra
                 if part.function:
                     call["name"] += part.function.name or ""
                     call["arguments"] += part.function.arguments or ""
@@ -203,7 +208,8 @@ def _stream_cloud(model: str, messages: list[dict], temperature: float, stats: R
 
         ordered = [calls[i] for i in sorted(calls)]
         convo.append({"role": "assistant", "content": text or None, "tool_calls": [
-            {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"]}}
+            {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"]},
+             **({"extra_content": c["extra_content"]} if "extra_content" in c else {})}
             for c in ordered]})
         for c in ordered:
             try:

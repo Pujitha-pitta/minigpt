@@ -88,6 +88,25 @@ def test_whole_tool_calls_without_index_or_id(use_cloud):
     assert sent[-1]["tool_call_id"] == sent[-2]["tool_calls"][0]["id"] == "call_0"
 
 
+def test_gemini_thought_signature_is_sent_back(use_cloud):
+    """Gemini 3 rejects the follow-up request (400) unless each tool call's signature is returned."""
+    signature = {"google": {"thought_signature": "sig-123"}}
+    part = NS(index=0, id="c1", function=NS(name="calculator", arguments='{"expression": "1 + 1"}'),
+              model_extra={"extra_content": signature})
+    round1 = [NS(usage=None, choices=[NS(delta=NS(content=None, tool_calls=[part]))])]
+    client = use_cloud(FakeClient(round1, [text_chunk("2")]))
+    list(stream_chat("gemini-3.1-flash-lite", [{"role": "user", "content": "1+1"}], 0.2, ReplyStats()))
+    assert client.requests[1]["messages"][-2]["tool_calls"][0]["extra_content"] == signature
+
+
+def test_error_message_reads_gemini_error_bodies():
+    gemini = NS(status_code=400, body=[{"error": {"code": 400, "message": "Function call is missing a thought_signature."}}])
+    assert cloud.error_message(gemini) == "400 Function call is missing a thought_signature."
+    groq = NS(status_code=429, body={"error": {"message": "Rate limit reached"}})
+    assert cloud.error_message(groq) == "429 Rate limit reached"
+    assert cloud.error_message(ValueError("boom")) == "boom"
+
+
 def test_tool_schemas_come_from_the_docstrings():
     schemas = {s["function"]["name"]: s for s in cloud.tool_schemas(TOOL_FUNCTIONS)}
     assert set(schemas) == {"calculator", "get_current_datetime", "convert_units"}
