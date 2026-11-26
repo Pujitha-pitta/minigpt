@@ -3,12 +3,25 @@ MiniGPT — a free, local ChatGPT-style app.
 Flow: user prompt -> local LLM (Ollama) -> chat memory -> streamed reply
 
 Run:  streamlit run app.py      (needs Ollama running with at least one model)
+Cloud demo: set GROQ_API_KEY (environment variable or Streamlit secret) to use Groq instead of Ollama.
 """
 import contextlib
+import os
+import tempfile
+import uuid
+from pathlib import Path
 
 import ollama
 import streamlit as st
 
+# On Streamlit Community Cloud the API key is stored as a secret: make it visible to minigpt.cloud.
+try:
+    if "GROQ_API_KEY" in st.secrets:
+        os.environ.setdefault("GROQ_API_KEY", st.secrets["GROQ_API_KEY"])
+except Exception:  # no secrets file: local Ollama mode
+    pass
+
+from minigpt import cloud  # noqa: E402  (must come after the secret is loaded)
 from minigpt.documents import SUPPORTED_TYPES, as_sources, load_pages, make_chunks, search, with_context
 from minigpt.formatting import format_source, format_tool_call, make_title, slugify, to_markdown
 from minigpt.llm import ReplyStats, always_thinks, build_messages, list_models, stream_chat, supports_tools
@@ -44,8 +57,19 @@ st.set_page_config(page_title="MiniGPT", page_icon="🤖", layout="wide" if wide
 
 
 @st.cache_resource
-def get_store() -> ChatStore:
+def shared_store() -> ChatStore:
     return ChatStore()
+
+
+def get_store() -> ChatStore:
+    """Locally, one saved history. In the public cloud demo, every visitor gets their own private
+    database for their browser session, so nobody sees anyone else's chats or files."""
+    if not cloud.enabled():
+        return shared_store()
+    if "store" not in st.session_state:
+        path = Path(tempfile.gettempdir()) / f"minigpt-{uuid.uuid4().hex}.db"
+        st.session_state.store = ChatStore(path)
+    return st.session_state.store
 
 
 @st.cache_data(ttl=30)
@@ -116,6 +140,12 @@ def render_reply(model, messages, temperature, use_tools, sources=None):
         return None, None
     except ConnectionError:
         st.error("Lost connection to Ollama. Make sure the Ollama app is running.")
+        return None, None
+    except Exception as e:
+        if not cloud.enabled():
+            raise
+        # e.g. the free plan's rate limit was reached, or the model is temporarily unavailable
+        st.error(f"The cloud AI service returned an error. Please wait a moment and try again. ({e})")
         return None, None
     show_tools(stats.tools)
     show_sources(stats.sources)
@@ -301,11 +331,21 @@ def arena_page(models: list[str]):
 
 # ====================================================================== Main
 st.title("🤖 MiniGPT")
-st.caption("Your own ChatGPT: chat with your files, tools, saved chats and a model arena. Free and local, powered by Ollama.")
+if cloud.enabled():
+    st.caption("Your own ChatGPT: chat with your files, tools and a model arena.")
+    st.info("🌐 **Live demo**, running on Groq's free cloud API. On your own computer, MiniGPT runs fully "
+            "offline with Ollama. Your chats and files here are private to this browser tab and are "
+            "deleted when you close it.", icon="ℹ️")
+else:
+    st.caption("Your own ChatGPT: chat with your files, tools, saved chats and a model arena. "
+               "Free and local, powered by Ollama.")
 
 models = cached_models()
 if models is None:
-    st.error("Can't reach Ollama. Start the Ollama app (or run `ollama serve`) and refresh this page.")
+    if cloud.enabled():
+        st.error("Can't reach the cloud AI service. Check that the GROQ_API_KEY secret is correct.")
+    else:
+        st.error("Can't reach Ollama. Start the Ollama app (or run `ollama serve`) and refresh this page.")
     st.stop()
 if not models:
     st.error("Ollama has no models yet. In a terminal, run:  `ollama pull qwen3:1.7b`  then refresh.")

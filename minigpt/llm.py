@@ -1,12 +1,18 @@
-"""Talks to the local model through Ollama: builds the prompt, runs tools, streams the reply, measures speed."""
+"""Talks to the model: builds the prompt, runs tools, streams the reply, measures speed.
+
+Uses the local Ollama models by default, or Groq's cloud API when a GROQ_API_KEY is set (see cloud.py).
+"""
 from __future__ import annotations
 
+import json
+import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Iterator
 
 import ollama
 
+from minigpt import cloud
 from minigpt.tools import TOOL_FUNCTIONS, run_tool
 
 MAX_TOOL_ROUNDS = 5  # stop runaway loops if the model keeps calling tools
@@ -43,7 +49,9 @@ class ReplyStats:
 
 
 def list_models() -> list[str]:
-    """Names of the models Ollama has downloaded. Raises if Ollama isn't running."""
+    """Names of the available models. Raises if Ollama isn't running (or the cloud API can't be reached)."""
+    if cloud.enabled():
+        return cloud.list_models()
     return [m.model for m in ollama.list().models]
 
 
@@ -67,6 +75,8 @@ def always_thinks(model: str) -> bool:
     Asking them not to think makes Ollama mix the reasoning into the answer, so instead we let
     them think and keep only the answer.
     """
+    if cloud.enabled():
+        return False
     try:
         finetune = ollama.show(model).modelinfo.get("general.finetune") or ""
     except Exception:
@@ -76,6 +86,8 @@ def always_thinks(model: str) -> bool:
 
 def supports_tools(model: str) -> bool:
     """Only some models were trained to call tools (qwen3 can, gemma3:1b can't)."""
+    if cloud.enabled():
+        return True  # the cloud models offered all support tools
     return "tools" in _capabilities(model)
 
 
@@ -110,6 +122,10 @@ def stream_chat(model: str, messages: list[dict], temperature: float, stats: Rep
       3. repeat until the model answers in plain text
     `stats` collects the token counts, timing and tool calls of all rounds.
     """
+    if cloud.enabled():
+        yield from _stream_cloud(model, messages, temperature, stats, use_tools)
+        return
+
     tools = TOOL_FUNCTIONS if use_tools and supports_tools(model) else None
     convo = _with_tool_hint(messages) if tools else list(messages)
     # Reasoning arrives in chunk.message.thinking, which isn't shown; only the answer is streamed.
@@ -140,4 +156,60 @@ def stream_chat(model: str, messages: list[dict], temperature: float, stats: Rep
             stats.tools.append({"name": name, "args": args, "result": result})
             convo.append({"role": "tool", "content": result, "tool_name": name})
 
-    yield "\n\n_(Stopped: the model kept calling tools without answering.)_"
+    yield STOPPED_NOTE
+
+
+STOPPED_NOTE = "\n\n_(Stopped: the model kept calling tools without answering.)_"
+
+
+def _stream_cloud(model: str, messages: list[dict], temperature: float, stats: ReplyStats,
+                  use_tools: bool) -> Iterator[str]:
+    """The same tool-calling loop as stream_chat, over Groq's OpenAI-compatible API.
+
+    Differences from Ollama: tool calls arrive in pieces (their JSON arguments are streamed as
+    text and must be joined), each call has an id that its result must refer to, and token usage
+    comes in a final chunk, so the time is measured here.
+    """
+    tools = cloud.tool_schemas(TOOL_FUNCTIONS) if use_tools else None
+    convo = _with_tool_hint(messages) if tools else list(messages)
+
+    for _ in range(MAX_TOOL_ROUNDS):
+        text, calls = "", {}  # calls: index -> {"id", "name", "arguments" (JSON text)}
+        started = time.perf_counter()
+        stream = cloud.client().chat.completions.create(
+            model=model, messages=convo, temperature=temperature, stream=True,
+            stream_options={"include_usage": True}, **({"tools": tools} if tools else {}))
+        for chunk in stream:
+            if chunk.usage:
+                stats.tokens += chunk.usage.completion_tokens or 0
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+            if delta.content:
+                text += delta.content
+                yield delta.content
+            for part in delta.tool_calls or []:
+                call = calls.setdefault(part.index, {"id": "", "name": "", "arguments": ""})
+                call["id"] = part.id or call["id"]
+                if part.function:
+                    call["name"] += part.function.name or ""
+                    call["arguments"] += part.function.arguments or ""
+        stats.seconds += time.perf_counter() - started
+
+        if not calls:
+            return
+
+        ordered = [calls[i] for i in sorted(calls)]
+        convo.append({"role": "assistant", "content": text or None, "tool_calls": [
+            {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"]}}
+            for c in ordered]})
+        for c in ordered:
+            try:
+                args = json.loads(c["arguments"] or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            result = run_tool(c["name"], args if isinstance(args, dict) else {})
+            stats.tools.append({"name": c["name"], "args": args, "result": result})
+            convo.append({"role": "tool", "tool_call_id": c["id"], "content": result})
+
+    yield STOPPED_NOTE

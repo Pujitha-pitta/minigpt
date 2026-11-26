@@ -97,7 +97,9 @@ class ChatStore:
                 "INSERT INTO messages (chat_id, role, content, model, stats, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (chat_id, role, content, model, json.dumps(stats) if stats else None, now),
             )
-            conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now, chat_id))
+            # Always strictly newest, even if the clock hasn't ticked since the last change (Windows' clock is coarse).
+            conn.execute("UPDATE chats SET updated_at = MAX(?, (SELECT MAX(updated_at) FROM chats) + 1e-6) "
+                         "WHERE id = ?", (now, chat_id))
             return cur.lastrowid
 
     def get_messages(self, chat_id: int) -> list[dict]:
